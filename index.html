@@ -319,6 +319,7 @@ nav.tabs .badge{position:absolute;top:2px;left:calc(50% + 8px);background:var(--
         <div><label class="lbl" for="cityNl">City in the Netherlands</label><input type="text" id="cityNl" maxlength="60" placeholder="e.g. Volkel"></div>
         <div><label class="lbl" for="cityMx">City in Mexico</label><input type="text" id="cityMx" maxlength="60" placeholder="e.g. Tijuana"></div>
         <div><label class="lbl" for="target">We see each other on</label><input type="datetime-local" id="target"></div>
+        <div><label class="lbl" for="targetSide">That time is in</label><select id="targetSide"><option value="nl">Netherlands time</option><option value="mx">Mexico time</option></select></div>
         <div><label class="lbl" for="mxzone">Place in Mexico</label>
           <select id="mxzone">
             <option value="America/Tijuana">Tijuana, Baja California</option>
@@ -523,6 +524,7 @@ function fillSettingsForm(){
   if(a!==$('nameNl'))$('nameNl').value=S.settings.names.nl||'';
   if(a!==$('nameMx'))$('nameMx').value=S.settings.names.mx||'';
   if(a!==$('target'))$('target').value=S.settings.target;
+  if(a!==$('targetSide'))$('targetSide').value=S.settings.targetSide||'nl';
   if(a!==$('cityNl'))$('cityNl').value=S.settings.cities.nl.name||'';
   if(a!==$('cityMx'))$('cityMx').value=S.settings.cities.mx.name||'';
   if(a!==$('mxzone')&&[...$('mxzone').options].some(o=>o.value===S.settings.mxzone))$('mxzone').value=S.settings.mxzone;
@@ -532,7 +534,7 @@ $('saveSettings').addEventListener('click',async()=>{
   const cities=JSON.parse(JSON.stringify(S.settings.cities));const changed=[];
   [['nl','cityNl'],['mx','cityMx']].forEach(([sd,id])=>{const v=$(id).value.trim();if(v!==cities[sd].name){cities[sd]={name:v,key:''};if(v)changed.push(sd)}});
   for(const sd of changed){const k=await findCity(cities[sd].name,sd);if(k)cities[sd]=k}
-  S.settings={target:$('target').value.slice(0,16),mxzone:$('mxzone').value,names:{nl:$('nameNl').value.trim(),mx:$('nameMx').value.trim()},cities};
+  S.settings={target:$('target').value.slice(0,16),targetSide:$('targetSide').value,mxzone:$('mxzone').value,names:{nl:$('nameNl').value.trim(),mx:$('nameMx').value.trim()},cities};
   renderAll();await saveSettings();if(db)toast('Saved for both of you');
   if(changed.length)refreshWeather(true);
 });
@@ -585,17 +587,16 @@ function tick(){
     $(s==='nl'?'hintNl':'hintMx').textContent=fmt(z,now,{weekday:'short',day:'numeric',month:'short'})+(isMe?' · you':asleep?' · probably asleep':early?' · just waking up':'');
   });
   if(!m)return;
-  const tg={y:+m[1],m:+m[2],d:+m[3],h:+m[4],mi:+m[5]};
-  const z=myZone(),p=parts(z,now);
-  const days=dayNum(tg.y,tg.m,tg.d)-dayNum(p.y,p.m,p.d);
-  const inst=wallToInstant(z,tg.y,tg.m,tg.d,tg.h,tg.mi);
+  const inst=targetInstant(),z=myZone(),p=parts(z,now),tp=parts(z,new Date(inst));
+  const days=dayNum(tp.y,tp.m,tp.d)-dayNum(p.y,p.m,p.d);
   const ms=inst-now.getTime();
   $('cdDays').textContent=Math.max(days,0);
   $('cdLabel').textContent=days>1?'days until we see each other':days===1?'day until we see each other':days===0?'it is today!':'together again';
   if(ms>0){const s=Math.floor(ms/1000),D=Math.floor(s/86400),H=Math.floor(s%86400/3600),M=Math.floor(s%3600/60),Sx=s%60;
     $('cdExact').innerHTML=[[D,'d'],[H,'h'],[M,'m'],[Sx,'s']].map(([v,u])=>'<span>'+(u==='d'?v:pad(v))+'<small>'+u+'</small></span>').join('');}
   else $('cdExact').innerHTML='<span>Reached</span>';
-  $('cdTarget').textContent='Until '+fmt(z,new Date(inst),{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' your time';
+  const tz=targetZone(),when={weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'};
+  $('cdTarget').textContent='Until '+fmt(tz,new Date(inst),when)+' '+(S.settings.targetSide==='mx'?'Mexico':'Netherlands')+' time'+(tz===z?'':' ('+fmt(z,new Date(inst),{weekday:'short',hour:'2-digit',minute:'2-digit'})+' your time)');
 }
 
 /* ---------- distance ---------- */
@@ -910,7 +911,9 @@ $('workChips').addEventListener('click',e=>{const b=e.target.closest('[data-w]')
 /* ---------- sealed letters ---------- */
 S.sealed=[];
 const ENV='<svg viewBox="0 0 76 52" aria-hidden="true"><rect x="1" y="1" width="74" height="50" rx="4" style="fill:var(--paper);stroke:var(--glass-line);stroke-width:1.5"/><path d="M2 3l36 26 36-26" style="fill:none;stroke:var(--glass-line);stroke-width:1.5"/><circle cx="38" cy="29" r="7" style="fill:var(--heart)"/><path d="M38 33l-3-3c-1.2-1.2-.4-3 1-3 .9 0 1.6.6 2 1.2.4-.6 1.1-1.2 2-1.2 1.4 0 2.2 1.8 1 3z" style="fill:#fff"/></svg>';
-function targetInstant(){const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(S.settings.target||'');return m?wallToInstant(myZone(),+m[1],+m[2],+m[3],+m[4],+m[5]):Infinity}
+// The meeting time is one moment for both phones: its wall time is read in the zone picked in settings (Netherlands by default).
+const targetZone=()=>zoneOf(S.settings.targetSide||'nl');
+function targetInstant(){const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(S.settings.target||'');return m?wallToInstant(targetZone(),+m[1],+m[2],+m[3],+m[4],+m[5]):Infinity}
 function letterOpenable(l,T){return Date.now()>=T&&l.at<T}
 let sealedOpenState='';
 function renderSealed(){
@@ -1064,7 +1067,7 @@ async function start(session){
   started=true;S.me=me.side;$('login').hidden=true;
   db=makeDb(sb);
   try{await db.load()}catch(e){console.warn(e);toast('Could not load your data. Check your connection.')}
-  db.doc('app/settings').onSnapshot(s=>{S.loaded.settings=true;if(s.exists){const d=s.data();const dc=d.cities||{};S.settings={target:d.target||S.settings.target,mxzone:d.mxzone||S.settings.mxzone,names:Object.assign({nl:'',mx:''},d.names||{}),cities:{nl:Object.assign({name:''},dc.nl||{}),mx:Object.assign({name:''},dc.mx||{})}}}renderAll();refreshWeather()});
+  db.doc('app/settings').onSnapshot(s=>{S.loaded.settings=true;if(s.exists){const d=s.data();const dc=d.cities||{};S.settings={target:d.target||S.settings.target,targetSide:d.targetSide||'nl',mxzone:d.mxzone||S.settings.mxzone,names:Object.assign({nl:'',mx:''},d.names||{}),cities:{nl:Object.assign({name:''},dc.nl||{}),mx:Object.assign({name:''},dc.mx||{})}}}renderAll();refreshWeather()});
   db.collection('bucket').onSnapshot(s=>{S.bucket=rows(s);renderBucket()});
   db.collection('jar').onSnapshot(s=>{S.jar=rows(s);renderJar()});
   db.collection('daily').orderBy('at','desc').limit(200).onSnapshot(s=>{S.daily=rows(s);renderDaily()});
