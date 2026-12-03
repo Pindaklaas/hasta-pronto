@@ -847,15 +847,17 @@ function renderDaily(){
   if(!S.me)out='<div class="small muted">Pick who you are to answer.</div>';
   else if(mineD&&!S.dailyEditing){
     if(theirs)out='<div class="answers">'+ansBlock(partner(),theirs.text)+ansBlock(S.me,mineD.text)+'</div>';
-    else out='<div class="small muted">Your answer is locked in. It unlocks as soon as '+esc(nameOf(partner()))+' answers too.</div><div class="answers">'+ansBlock(S.me,mineD.text)+ansBlock(partner(),'Waiting for an answer to appear here.',true)+'</div>';
+    else out='<div class="small muted">Your answer is locked in. It unlocks as soon as '+esc(nameOf(partner()))+' answers too, or when the day is over.</div><div class="answers">'+ansBlock(S.me,mineD.text)+ansBlock(partner(),'Waiting for an answer to appear here.',true)+'</div>';
     out+='<div class="row"><button class="btn ghost small" type="button" id="dailyEdit">Edit my answer</button></div>';
   }
   $('dailyOut').innerHTML=out;
   const e=$('dailyEdit');if(e)e.addEventListener('click',()=>{S.dailyEditing=true;$('dailyText').value=mineD.text;renderDaily();$('dailyText').focus()});
   const byDate={};S.daily.forEach(d=>{if(d.date!==k)(byDate[d.date]=byDate[d.date]||{})[d.side]=d});
-  const past=Object.keys(byDate).filter(x=>byDate[x].nl&&byDate[x].mx).sort().reverse().slice(0,30);
+  // Once a day is over its answers unlock, even when only one of you answered.
+  const past=Object.keys(byDate).sort().reverse().slice(0,30);
+  const pastAns=(x,sd)=>byDate[x][sd]?ansBlock(sd,byDate[x][sd].text):ansBlock(sd,'No answer that day.',true);
   $('dailyPast').hidden=!past.length;
-  $('dailyPastList').innerHTML=past.map(x=>'<div class="past"><div class="small muted">'+esc(fmt('UTC',keyToDate(x),{weekday:'long',day:'numeric',month:'long'}))+'</div><b>'+esc(byDate[x].nl.q||dailyQ(x))+'</b><div class="answers">'+ansBlock('nl',byDate[x].nl.text)+ansBlock('mx',byDate[x].mx.text)+'</div></div>').join('');
+  $('dailyPastList').innerHTML=past.map(x=>{const one=byDate[x].nl||byDate[x].mx;return '<div class="past"><div class="small muted">'+esc(fmt('UTC',keyToDate(x),{weekday:'long',day:'numeric',month:'long'}))+'</div><b>'+esc(one.q||dailyQ(x))+'</b><div class="answers">'+pastAns(x,'nl')+pastAns(x,'mx')+'</div></div>'}).join('');
 }
 $('dailySend').addEventListener('click',async()=>{
   const t=$('dailyText').value.trim();if(!t){toast('Write an answer first.');return}
