@@ -1,0 +1,10 @@
+# Second address for the same app on Netlify (in case GitHub Pages can't be reached).
+# Plain static site: no build step, publish the repository root.
+[build]
+  publish = "."
+  command = ""
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
